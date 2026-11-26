@@ -77,7 +77,8 @@ const EDEF = {
   spec:  { name: 'Erikoisjoukot', hp: 80, speed: 1.0, armor: 0, cls: 'inf', reward: 15, leak: 1, atk: { range: 2, dmg: 5, interval: 1.5 } },
   battery: { name: 'Tykistöpatteri', hp: 520, speed: 0, armor: 1, cls: 'veh', static: true, reward: 70, leak: 0 },
 };
-const FORT_HP = [1, 2, 3.5], FORT_RED = [0, .3, .5], FORT_COST = [90, 170];
+const FORT_HP = [1, 2, 3.5], FORT_RED = [0, .3, .5], FORT_COST_BASE = [90, 170];
+const FORT_COST = new Proxy(FORT_COST_BASE, { get: (a, k) => (typeof a[k] === 'number' ? Math.round(a[k] * (hasCard('mannerheim') ? .7 : 1)) : a[k]) });
 const FORT_NAME = [['Ei linnoitettu', 'None'], ['Hiekkasäkit', 'Sandbags'], ['Betonibunkkeri', 'Concrete bunker']];
 // maastokustannus [kesä, talvi][FIELD, FOREST, ROAD, SWAMP, LAKE, FELL, SEA]
 const COST = {
@@ -145,14 +146,14 @@ function newCampaign() {
   return {
     v: 2, week: 1, threat, forecast, resil: MAX_RESIL, wins: 0, losses: 0, held: {}, best: {}, over: null,
     report: [B('Vihollinen keskittää joukkoja Vaalimaan suunnalle. Puolusta Kaakkois-Suomea!', 'The enemy is massing troops near Vaalimaa. Defend South-East Finland!')],
-    support: { f35: 0, himars: 0 }, funds: 300, unlocked: {}, upg: { budget: 0, support: 0 }, reserve: 0, mobilizeCd: 0, forts: {}, battle: null,
+    support: { f35: 0, himars: 0 }, funds: 300, unlocked: {}, upg: { budget: 0, support: 0 }, reserve: 0, mobilizeCd: 0, forts: {}, battle: null, cards: { mannerheim: true }, cardOffer: null,
   };
 }
 try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.v === 2) progress = s; } catch (e) { /* ei tallennusta */ }
 if (!progress) progress = newCampaign();
 // vanhemman tallennuksen täydennys
 if (!progress.forecast) { progress.forecast = {}; for (const o of SECTORS) progress.forecast[o.id] = Math.round((5 + Math.random() * 12) * (AGG[o.id] || 1) * (1 + progress.week * .05)); }
-for (const [k, v] of Object.entries({ funds: 300, unlocked: {}, upg: { budget: 0, support: 0 }, reserve: 0, mobilizeCd: 0, forts: {}, battle: null, support: { f35: 0, himars: 0 } })) if (progress[k] === undefined) progress[k] = v;
+for (const [k, v] of Object.entries({ cards: { mannerheim: true }, cardOffer: null, funds: 300, unlocked: {}, upg: { budget: 0, support: 0 }, reserve: 0, mobilizeCd: 0, forts: {}, battle: null, support: { f35: 0, himars: 0 } })) if (progress[k] === undefined) progress[k] = v;
 function saveProgress() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(progress)); } catch (e) { /* ohitetaan */ } }
 const threatOf = id => progress.threat[id] || 0;
 const levelOf = t => t >= RED ? 'red' : t >= YELLOW ? 'yellow' : 'calm';
@@ -161,6 +162,37 @@ const LEVEL = {
   yellow: { col: '#ffc531', label: 'Uhka kasvaa', labelEn: 'Threat rising', text: 'Vihollinen tunnustelee rajaa', textEn: 'Enemy probing the border', badge: '!' },
   calm:   { col: '#9aa7b2', label: 'Rauhallinen', labelEn: 'Quiet', text: 'Ei välitöntä uhkaa', textEn: 'No immediate threat', badge: '' },
 };
+// ================= PERINNEKORTIT =================
+// Historialliset hahmot ja perinteet: jokainen avattu kortti antaa pysyvän bonuksen koko kampanjaksi.
+const CARDS = {
+  mannerheim: { icon: '⭐', name: 'C. G. E. Mannerheim', nameEn: 'C. G. E. Mannerheim',
+    hist: 'Suomen marsalkka ja puolustusvoimien ylipäällikkö talvi- ja jatkosodassa. Hänen aikanaan rakennettiin vuosina 1940–44 Salpalinja, Suomen laajin linnoitusketju Suomenlahdelta Lappiin.',
+    histEn: 'Marshal of Finland and commander-in-chief in the Winter and Continuation Wars. The Salpa Line, Finland\'s largest chain of fortifications from the Gulf of Finland to Lapland, was built under him in 1940–44.',
+    bonus: 'Linnoittaminen on 30 % halvempaa, ja linnoitetut asemat ottavat 10 % vähemmän vahinkoa.', bonusEn: 'Fortifying costs 30 % less and fortified positions take 10 % less damage.' },
+  hayha: { icon: '🎯', name: 'Simo Häyhä', nameEn: 'Simo Häyhä',
+    hist: 'Talvisodan tarkka-ampuja Kollaan rintamalta, jota kutsuttiin "Valkoiseksi kuolemaksi". Hän taisteli pakkasessa ja lumessa, kunnes haavoittui vakavasti maaliskuussa 1940.',
+    histEn: 'Winter War sniper from the Kollaa front, known as "the White Death". He fought in the frost and snow until he was badly wounded in March 1940.',
+    bonus: 'Talvella, yöllä ja lumimyräkässä konekivääriasemien kantama +1 ja vahinko +25 %.', bonusEn: 'In winter, at night and in snowstorms machine-gun posts get +1 range and +25 % damage.' },
+  juutilainen: { icon: '🪖', name: 'Aarne Juutilainen', nameEn: 'Aarne Juutilainen',
+    hist: '"Marokon kauhu", Ranskan muukalaislegioonassa palvellut kapteeni, joka johti komppaniaansa Kollaalla talvisodassa. Hänen nimiinsä luetaan sanonta "Kollaa kestää".',
+    histEn: '"The Terror of Morocco", a captain who had served in the French Foreign Legion and led his company at Kollaa in the Winter War. The saying "Kollaa holds" is attributed to him.',
+    bonus: 'Asemat ottavat 40 % vähemmän vahinkoa vihollisen tykistökeskityksistä.', bonusEn: 'Positions take 40 % less damage from enemy artillery barrages.' },
+  motti: { icon: '⛷️', name: 'Motti-taktiikka', nameEn: 'Motti tactics',
+    hist: 'Talvisodassa suksilla liikkuvat suomalaiset pilkkoivat teille juuttuneet neuvostokolonnat pieniksi saarroksiksi eli moteiksi – tunnetuimmin Suomussalmella ja Raatteen tiellä.',
+    histEn: 'In the Winter War, Finns on skis cut road-bound Soviet columns into small encircled pockets, "mottis" – most famously at Suomussalmi and on the Raate road.',
+    bonus: 'Talvella vihollisen ajoneuvot liikkuvat 15 % hitaammin ja ottavat 25 % enemmän vahinkoa.', bonusEn: 'In winter enemy vehicles move 15 % slower and take 25 % more damage.' },
+  lotta: { icon: '🩹', name: 'Lotta Svärd', nameEn: 'Lotta Svärd',
+    hist: 'Vapaaehtoinen naisten maanpuolustusjärjestö (1920–1944). Sen yli 200 000 jäsentä huolsivat joukkoja, hoitivat haavoittuneita ja valvoivat ilmatilaa.',
+    histEn: 'A voluntary women\'s defence organisation (1920–1944). Its more than 200,000 members supplied the troops, nursed the wounded and watched the skies.',
+    bonus: 'Aaltojen välissä asemat ja ajoneuvot korjaantuvat 35 % kestävyydestään.', bonusEn: 'Between waves positions and vehicles repair 35 % of their condition.' },
+};
+const hasCard = k => !!(progress.cards && progress.cards[k]);
+function offerCards() {
+  const locked = Object.keys(CARDS).filter(k => !hasCard(k));
+  if (!locked.length) return;
+  for (let k = locked.length - 1; k > 0; k--) { const j = (Math.random() * (k + 1)) | 0; [locked[k], locked[j]] = [locked[j], locked[k]]; }
+  progress.cardOffer = locked.slice(0, 2);
+}
 const wavesFor = (s, t) => t >= RED ? s.waves : 6;
 let battleResolved = false;
 // Taistelun tulos -> viikko kuluu, muiden sektoreiden uhka kasvaa
@@ -175,6 +207,7 @@ function resolveBattle(id, win) {
     progress.threat[id] = Math.round(Math.random() * 10);
     const gain = (wasRed ? 300 : 180) + lives * 5;
     progress.funds += gain;
+    offerCards();
     rep.push(B(`✓ ${s.name}: hyökkäys torjuttu. Sektori rauhoittui. Määrärahat +${gain} M€.`, `✓ ${s.nameEn}: attack repelled. Funds +${gain} M€.`));
     // linnoitukset säilyvät
     progress.forts[id] = {
@@ -887,7 +920,8 @@ function showRange(x, z, y, r, rMin) {
   ring.visible = r > 0; ring.position.set(x, y + .05, z); ring.scale.setScalar(r);
   ringIn.visible = !!rMin; if (rMin) { ringIn.position.set(x, y + .05, z); ringIn.scale.setScalar(rMin); }
 }
-const towerRange = (def, lvl, i) => Math.max(1.5, def.range + .5 * (lvl - 1) + (terr[i] === FELL ? 1 : 0) + (phase === 'wave' ? COND[cond].range : 0));
+const hayhaOn = def => def === DEFS.mg && hasCard('hayha') && (winter || (phase === 'wave' && (cond === 'night' || cond === 'storm')));
+const towerRange = (def, lvl, i) => Math.max(1.5, def.range + .5 * (lvl - 1) + (terr[i] === FELL ? 1 : 0) + (phase === 'wave' ? COND[cond].range : 0) + (hayhaOn(def) ? 1 : 0));
 
 // ================= MALLIEN APUFUNKTIOT =================
 Object.assign(MAT, {
@@ -1441,7 +1475,7 @@ function calcMaxHp(s) { return s.def.hp * FORT_HP[s.fort] * (1 + .2 * (s.lvl - 1
 function hurtStruct(s, dmg) {
   if (s.mobile) return hurtUnit(s, dmg);
   if (s.dead || !s.def.hp) return;
-  s.hp -= dmg * (1 - FORT_RED[s.fort]);
+  s.hp -= dmg * (1 - FORT_RED[s.fort] - (s.fort && hasCard('mannerheim') ? .1 : 0));
   if (s.hp <= 0) { destroyStruct(s, true); return; }
   s.bar.root.visible = true; s.bar.set(s.hp / s.maxHp);
   if (selected === s) refreshPanel();
@@ -1545,7 +1579,7 @@ function spawnEnemy(type, atTile) {
   const d = EDEF[type];
   const e = {
     type, d, cls: d.cls, armor: d.armor, hp: d.hp * hpMult, maxHp: d.hp * hpMult,
-    speed: d.speed * (.92 + Math.random() * .16), dead: false, atkCd: Math.random() * 1.5, hover: 0,
+    speed: d.speed * (.92 + Math.random() * .16) * (winter && d.cls === 'veh' && hasCard('motti') ? .85 : 1), dead: false, atkCd: Math.random() * 1.5, hover: 0,
     ox: (Math.random() - .5) * .3, oz: (Math.random() - .5) * .3, rot: Math.PI, tgt: null,
   };
   if (e.cls === 'air') {
@@ -1573,7 +1607,7 @@ function spawnEnemy(type, atTile) {
   world.add(e.mesh); enemies.push(e);
 }
 function hurt(e, dmg, mult) {
-  if (e.dead) return; const m = mult[e.armor]; if (!m) return;
+  if (e.dead) return; const m = mult[e.armor] * (winter && e.cls === 'veh' && hasCard('motti') ? 1.25 : 1); if (!m) return;
   e.hp -= dmg * m;
   if (e.hp <= 0) {
     kill(e); money += Math.round(e.d.reward * dif().reward); boom(e.x, e.y + .2, e.z, e.type === 'tank' || e.d.static || e.d.heli ? .8 : .4);
@@ -1708,7 +1742,7 @@ function updateTowers(dt) {
     if (s.dead) continue;
     const d = s.def, Lv = s.lvl;
     const jam = ews.some(e => Math.hypot(e.x - s.x, e.z - s.z) < 4);
-    const range = towerRange(d, Lv, s.i) * (jam ? .85 : 1), dmg = d.dmg * (1 + .45 * (Lv - 1)), interval = d.interval * (1 - .1 * (Lv - 1)) * (jam ? 1.7 : 1);
+    const range = towerRange(d, Lv, s.i) * (jam ? .85 : 1), dmg = d.dmg * (1 + .45 * (Lv - 1)) * (hayhaOn(d) ? 1.25 : 1), interval = d.interval * (1 - .1 * (Lv - 1)) * (jam ? 1.7 : 1);
     if (s.group.userData.radar) s.group.userData.radar.rotation.y += dt * 2.5;
     s.cd -= dt;
     let tgt = null, tp = INF;
@@ -1796,7 +1830,7 @@ function updateBarrages(dt) {
     if (b.t <= 0) {
       world.remove(b.ring); b.ring.material.dispose();
       for (let k = 0; k < 3; k++) boom(b.x + (Math.random() - .5), .5, b.z + (Math.random() - .5), .9, 0xff9a40);
-      for (const s of [...structs.values()]) if (TOWERS.has(s.kind) && Math.hypot(s.x - b.x, s.z - b.z) < 1.3) hurtStruct(s, 60 * (1 + .1 * wave));
+      for (const s of [...structs.values()]) if (TOWERS.has(s.kind) && Math.hypot(s.x - b.x, s.z - b.z) < 1.3) hurtStruct(s, 60 * (1 + .1 * wave) * (hasCard('juutilainen') ? .6 : 1));
     }
   }
   barrages = barrages.filter(b => b.t > 0);
@@ -1859,6 +1893,15 @@ function startWave() {
 function endWave() {
   phase = 'build'; iceyeT = 0; specMark.visible = false;
   for (const e of enemies) if (e.d.static && !e.dead) kill(e);
+  if (hasCard('lotta')) {
+    let fixed = 0;
+    for (const x of [...structs.values(), ...units]) {
+      if (x.dead || !x.maxHp || x.hp >= x.maxHp) continue;
+      x.hp = Math.min(x.maxHp, x.hp + x.maxHp * .35); fixed++;
+      if (x.bar) { x.bar.set(x.hp / x.maxHp); x.bar.root.visible = x.hp < x.maxHp; }
+    }
+    if (fixed) setTimeout(() => toast(L(`🩹 Lotat korjasivat ${fixed} asemaa.`, `🩹 The Lottas repaired ${fixed} positions.`), 'ok', 2500), 900);
+  }
   setCondition('clear');
   nextCond = pickCond(wave + 1);
   const bonus = 120 + 25 * wave; money += bonus;
@@ -2113,6 +2156,7 @@ function renderBrief() {
       <button class="ico-btn" id="setBtn2" title="${L('Asetukset', 'Settings')}">${ICONS.gear}</button></div>
     <div class="campbar">
       <button id="shopBtn">🛒 ${L('Hankinnat', 'Procurement')} <b>${p.funds} M€</b></button>
+      <button id="cardBtn" class="${p.cardOffer ? 'pulse' : ''}">🎖 ${L('Perinne', 'Heritage')} <b>${Object.keys(CARDS).filter(hasCard).length}/${Object.keys(CARDS).length}</b></button>
       <button id="mobBtn" ${p.mobilizeCd > 0 || pb ? 'disabled' : ''} title="${L('Kutsu reservi: kuluttaa viikon, seuraavat 2 taistelua +250 €', 'Mobilise reserves: takes a week, next 2 battles +250 €')}">📣 ${p.mobilizeCd > 0 ? L(`Reservi (${p.mobilizeCd} vk)`, `Reserves (${p.mobilizeCd} wk)`) : L('Kutsu reservi', 'Mobilise')}</button>
     </div>
     ${p.reserve > 0 ? `<div class="okline">📣 ${L(`Reservi käytössä: vielä ${p.reserve} taistelua +250 €`, `Reserves active: ${p.reserve} more battles +250 €`)}</div>` : ''}
@@ -2141,6 +2185,7 @@ function renderBrief() {
   $('goBtn').onclick = () => { if (!goDis) goSector(s.id); };
   $('setBtn2').onclick = openSettings;
   $('shopBtn').onclick = openShop;
+  $('cardBtn').onclick = openCards;
   $('mobBtn').onclick = () => {
     if (performance.now() - resetArmed > 3000) { resetArmed = performance.now(); $('mobBtn').textContent = L('Kuluttaa viikon – napauta uudelleen', 'Takes a week – tap again'); return; }
     resetArmed = 0;
@@ -2177,6 +2222,7 @@ function showMap() {
   document.body.classList.add('onmap');
   $('mapScreen').hidden = false; $('overlay').hidden = true;
   buildMap(); renderBrief();
+  if (progress.cardOffer && !progress.over) setTimeout(() => { if (screen === 'map') openCards(); }, 700);
 }
 
 // ================= MODAALIT: ASETUKSET JA HANKINNAT =================
@@ -2211,6 +2257,26 @@ const SHOP = [
   { k: 'iceye', upg: true, max: 1, cost: 300, svg: true, name: 'ICEYE-tilaus', nameEn: 'ICEYE subscription', desc: 'Ylilennot 90 s välein (muuten 180 s), tutkakuva kestää 30 s. Kartalla näkyy ensi viikon uhkaennuste.', descEn: 'Passes every 90 s (otherwise 180 s), radar image lasts 30 s. The map shows next week\'s threat forecast.' },
   { k: 'support', upg: true, max: 2, cost: 200, icon: '📡', name: 'Tulituen tehostus', nameEn: 'Fire support boost', desc: 'F-35:n ja HIMARSin latausaika −1 min.', descEn: 'F-35 and HIMARS cooldown −1 min.' },
 ];
+function cardHtml(k, extra = '') {
+  const c = CARDS[k], own = hasCard(k);
+  return `<div class="hcard ${own || extra ? 'own' : 'locked'}"><div class="hico">${c.icon}</div><div class="hinfo"><b>${L(c.name, c.nameEn)}</b>
+    <small class="hist">${L(c.hist, c.histEn)}</small><small class="hbonus">${own || extra ? '✦ ' : '🔒 '}${L(c.bonus, c.bonusEn)}</small></div>${extra}</div>`;
+}
+function openCards() {
+  const p = progress;
+  if (p.cardOffer && p.cardOffer.length) {
+    openModal(`<h2>🎖 ${L('Uusi perinnekortti', 'New heritage card')}</h2><p class="small">${L('Torjuit hyökkäyksen. Valitse yksi kortti – sen bonus on voimassa koko kampanjan ajan.', 'You repelled the attack. Pick one card – its bonus lasts for the rest of the campaign.')}</p>
+      ${p.cardOffer.map(k => cardHtml(k, `<button class="primary" data-card="${k}">${L('Valitse', 'Choose')}</button>`)).join('')}`);
+    $('modal').querySelectorAll('[data-card]').forEach(b => b.onclick = () => {
+      p.cards[b.dataset.card] = true; p.cardOffer = null; saveProgress(); sfx('coin');
+      toast(`${CARDS[b.dataset.card].icon} ${L(CARDS[b.dataset.card].name, CARDS[b.dataset.card].nameEn)} ${L('liittyi perinteeseen!', 'joined your heritage!')}`, 'ok', 3000);
+      renderBrief(); openCards();
+    });
+    return;
+  }
+  openModal(`<h2>🎖 ${L('Perinnekortit', 'Heritage cards')}</h2><p class="small">${L('Itärajan puolustus nojaa talvi- ja jatkosodan perintöön. Jokainen torjuttu hyökkäys avaa uuden kortin.', 'The defence of the eastern border rests on the legacy of the Winter and Continuation Wars. Every repelled attack unlocks a new card.')}</p>
+    ${Object.keys(CARDS).map(k => cardHtml(k)).join('')}`);
+}
 function openShop() {
   const p = progress;
   const rows = SHOP.map(it => {
